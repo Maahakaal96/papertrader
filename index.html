@@ -1,0 +1,897 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>PaperTrader — Live Market Simulator</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Syne:wght@400;600;700;800&display=swap" rel="stylesheet"/>
+<style>
+  :root {
+    --bg:       #06060a;
+    --bg2:      #0e0e14;
+    --bg3:      #141420;
+    --border:   #1f1f2e;
+    --text:     #e8e8f0;
+    --muted:    #4a4a60;
+    --accent:   #7b61ff;
+    --green:    #00e676;
+    --red:      #ff4d6d;
+    --yellow:   #ffd60a;
+    --mono:     'Space Mono', monospace;
+    --sans:     'Syne', sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: var(--bg); color: var(--text); font-family: var(--mono); overflow-x: hidden; }
+
+  /* scrollbar */
+  ::-webkit-scrollbar { width: 4px; }
+  ::-webkit-scrollbar-track { background: var(--bg); }
+  ::-webkit-scrollbar-thumb { background: #2a2a3e; border-radius: 2px; }
+
+  /* ── GRID NOISE BACKGROUND ── */
+  body::before {
+    content: '';
+    position: fixed; inset: 0; z-index: 0;
+    background-image:
+      linear-gradient(rgba(123,97,255,.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(123,97,255,.03) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none;
+  }
+
+  /* ── ANIMATIONS ── */
+  @keyframes fadeUp   { from { opacity:0; transform:translateY(16px); } to { opacity:1; transform:translateY(0); } }
+  @keyframes slideIn  { from { opacity:0; transform:translateX(20px); } to { opacity:1; transform:translateX(0); } }
+  @keyframes pulse    { 0%,100% { opacity:1; } 50% { opacity:.4; } }
+  @keyframes spin     { to { transform: rotate(360deg); } }
+  @keyframes ticker   { from { transform:translateX(0); } to { transform:translateX(-50%); } }
+  @keyframes glow     { 0%,100% { box-shadow:0 0 8px #7b61ff44; } 50% { box-shadow:0 0 24px #7b61ff88; } }
+
+  .fade-up { animation: fadeUp .4s ease both; }
+  .fade-up-d1 { animation-delay: .05s; }
+  .fade-up-d2 { animation-delay: .1s; }
+  .fade-up-d3 { animation-delay: .15s; }
+
+  /* ── TICKER TAPE ── */
+  #ticker-wrap {
+    background: var(--bg2);
+    border-bottom: 1px solid var(--border);
+    overflow: hidden;
+    height: 32px;
+    display: flex;
+    align-items: center;
+    position: relative;
+  }
+  #ticker-wrap::before, #ticker-wrap::after {
+    content: '';
+    position: absolute;
+    top: 0; bottom: 0;
+    width: 60px;
+    z-index: 2;
+  }
+  #ticker-wrap::before { left: 0; background: linear-gradient(90deg, var(--bg2), transparent); }
+  #ticker-wrap::after  { right: 0; background: linear-gradient(-90deg, var(--bg2), transparent); }
+  #ticker { display: flex; gap: 40px; animation: ticker 30s linear infinite; white-space: nowrap; padding-left: 100%; }
+  #ticker span { font-size: 11px; letter-spacing: 1px; color: var(--muted); }
+  #ticker span b { font-weight: 700; color: var(--text); }
+  #ticker span.up b.chg { color: var(--green); }
+  #ticker span.dn b.chg { color: var(--red); }
+
+  /* ── HEADER ── */
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 18px 32px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg2);
+    position: sticky;
+    top: 0;
+    z-index: 100;
+  }
+  .logo { display: flex; align-items: center; gap: 12px; }
+  .logo-dot {
+    width: 10px; height: 10px;
+    background: var(--green);
+    border-radius: 50%;
+    animation: pulse 2s ease-in-out infinite;
+    box-shadow: 0 0 12px var(--green);
+  }
+  .logo-text { font-family: var(--sans); font-size: 20px; font-weight: 800; letter-spacing: -0.5px; }
+  .logo-text span { color: var(--accent); }
+  .header-right { display: flex; align-items: center; gap: 16px; }
+  .live-badge {
+    font-size: 10px; font-weight: 700; letter-spacing: 2px;
+    padding: 4px 10px; border-radius: 2px;
+    background: rgba(0,230,118,.1); color: var(--green);
+    border: 1px solid rgba(0,230,118,.3);
+    text-transform: uppercase;
+  }
+  #last-update { font-size: 11px; color: var(--muted); }
+  #refresh-btn {
+    background: none; border: 1px solid var(--border); color: var(--muted);
+    padding: 6px 14px; border-radius: 4px; cursor: pointer;
+    font-family: var(--mono); font-size: 11px; transition: all .2s;
+  }
+  #refresh-btn:hover { border-color: var(--accent); color: var(--accent); }
+  #refresh-btn.spinning svg { animation: spin .8s linear infinite; }
+
+  /* ── STATS BAR ── */
+  #stats-bar {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    border-bottom: 1px solid var(--border);
+  }
+  .stat-cell {
+    padding: 18px 28px;
+    border-right: 1px solid var(--border);
+    position: relative;
+    overflow: hidden;
+  }
+  .stat-cell:last-child { border-right: none; }
+  .stat-cell::after {
+    content: '';
+    position: absolute;
+    bottom: 0; left: 0; right: 0;
+    height: 2px;
+    background: var(--accent);
+    opacity: 0;
+    transition: opacity .3s;
+  }
+  .stat-cell:hover::after { opacity: 1; }
+  .stat-label { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 2px; }
+  .stat-val { font-family: var(--sans); font-size: 22px; font-weight: 700; margin-top: 6px; }
+
+  /* ── MAIN LAYOUT ── */
+  #app { display: grid; grid-template-columns: 320px 1fr; min-height: calc(100vh - 160px); }
+
+  /* ── SIDEBAR ── */
+  #sidebar {
+    border-right: 1px solid var(--border);
+    background: var(--bg2);
+    display: flex;
+    flex-direction: column;
+  }
+  .sidebar-section {
+    padding: 24px;
+    border-bottom: 1px solid var(--border);
+  }
+  .sidebar-section h3 {
+    font-size: 10px; color: var(--muted);
+    text-transform: uppercase; letter-spacing: 2px;
+    margin-bottom: 16px;
+  }
+
+  /* Order Form */
+  .form-group { margin-bottom: 12px; }
+  .form-group label { font-size: 10px; color: var(--muted); letter-spacing: 1px; display: block; margin-bottom: 6px; }
+  select, input[type=number] {
+    width: 100%;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 10px 12px;
+    border-radius: 4px;
+    font-family: var(--mono);
+    font-size: 13px;
+    outline: none;
+    transition: border-color .2s;
+  }
+  select:focus, input:focus { border-color: var(--accent); }
+  select option { background: var(--bg); }
+
+  .order-total {
+    font-size: 11px; color: var(--muted);
+    margin-bottom: 14px;
+    padding: 8px 10px;
+    background: var(--bg);
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  .order-total b { color: var(--text); }
+
+  .btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .btn-buy, .btn-sell {
+    padding: 12px;
+    border: none; border-radius: 4px;
+    font-family: var(--mono); font-size: 13px; font-weight: 700;
+    cursor: pointer; transition: all .2s;
+    letter-spacing: 1px;
+  }
+  .btn-buy  { background: rgba(0,230,118,.15); color: var(--green);  border: 1px solid rgba(0,230,118,.3); }
+  .btn-sell { background: rgba(255,77,109,.15); color: var(--red);    border: 1px solid rgba(255,77,109,.3); }
+  .btn-buy:hover  { background: rgba(0,230,118,.25); box-shadow: 0 0 16px rgba(0,230,118,.2); }
+  .btn-sell:hover { background: rgba(255,77,109,.25); box-shadow: 0 0 16px rgba(255,77,109,.2); }
+
+  /* Holdings */
+  .holding-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--border);
+    animation: fadeUp .3s ease both;
+  }
+  .holding-row:last-child { border-bottom: none; }
+  .holding-sym { font-weight: 700; font-size: 13px; }
+  .holding-shares { font-size: 10px; color: var(--muted); margin-top: 2px; }
+  .holding-val { text-align: right; font-size: 13px; font-weight: 700; }
+  .holding-pnl { font-size: 10px; margin-top: 2px; text-align: right; }
+
+  .empty-state { font-size: 12px; color: var(--muted); text-align: center; padding: 20px 0; }
+
+  /* ── MAIN CONTENT ── */
+  #main { background: var(--bg); }
+
+  /* Tabs */
+  #tabs {
+    display: flex;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg2);
+    padding: 0 28px;
+  }
+  .tab-btn {
+    background: none; border: none;
+    padding: 16px 20px;
+    font-family: var(--mono); font-size: 11px; font-weight: 700;
+    color: var(--muted); cursor: pointer;
+    border-bottom: 2px solid transparent;
+    letter-spacing: 1px; text-transform: uppercase;
+    transition: all .2s;
+  }
+  .tab-btn.active { color: var(--accent); border-bottom-color: var(--accent); }
+  .tab-btn:hover:not(.active) { color: var(--text); }
+
+  /* Tab panels */
+  .tab-panel { display: none; padding: 24px 28px; animation: fadeUp .3s ease both; }
+  .tab-panel.active { display: block; }
+
+  /* Stock table */
+  #market-table { width: 100%; border-collapse: collapse; }
+  #market-table thead tr th {
+    font-size: 10px; color: var(--muted); text-transform: uppercase;
+    letter-spacing: 1.5px; padding: 8px 12px;
+    text-align: left; border-bottom: 1px solid var(--border);
+  }
+  #market-table thead tr th:last-child,
+  #market-table thead tr th:nth-child(4),
+  #market-table thead tr th:nth-child(5) { text-align: right; }
+
+  #market-table tbody tr {
+    border-bottom: 1px solid var(--border);
+    cursor: pointer;
+    transition: background .15s;
+  }
+  #market-table tbody tr:hover { background: var(--bg3); }
+  #market-table tbody tr.selected { background: rgba(123,97,255,.08); border-color: rgba(123,97,255,.3); }
+  #market-table tbody tr td {
+    padding: 14px 12px;
+    font-size: 13px;
+    vertical-align: middle;
+  }
+  #market-table tbody tr td:last-child,
+  #market-table tbody tr td:nth-child(4),
+  #market-table tbody tr td:nth-child(5) { text-align: right; }
+
+  .stock-sym { font-weight: 700; font-size: 14px; }
+  .stock-name { font-size: 10px; color: var(--muted); margin-top: 2px; }
+  .risk-badge {
+    font-size: 10px; padding: 2px 8px; border-radius: 2px;
+    font-weight: 700; letter-spacing: 1px;
+  }
+  .risk-Low    { background: rgba(0,230,118,.1);  color: var(--green); }
+  .risk-Medium { background: rgba(255,214,10,.1);  color: var(--yellow); }
+  .risk-High   { background: rgba(255,77,109,.1);  color: var(--red); }
+
+  .price-up { color: var(--green); }
+  .price-dn { color: var(--red); }
+
+  /* Sparkline canvas */
+  .spark { vertical-align: middle; }
+
+  /* History table */
+  #history-table { width: 100%; border-collapse: collapse; }
+  #history-table thead tr th {
+    font-size: 10px; color: var(--muted); text-transform: uppercase;
+    letter-spacing: 1.5px; padding: 8px 12px;
+    text-align: left; border-bottom: 1px solid var(--border);
+  }
+  #history-table tbody tr { border-bottom: 1px solid var(--border); }
+  #history-table tbody tr td { padding: 12px; font-size: 12px; }
+  .trade-buy  { color: var(--green); font-weight: 700; }
+  .trade-sell { color: var(--red);   font-weight: 700; }
+
+  /* Notification */
+  #notif {
+    position: fixed; bottom: 24px; right: 24px;
+    padding: 12px 20px; border-radius: 6px;
+    font-size: 13px; font-weight: 700;
+    z-index: 999; max-width: 360px;
+    display: none;
+    animation: slideIn .25s ease;
+    border: 1px solid;
+  }
+  #notif.ok  { background: rgba(0,230,118,.1);  color: var(--green); border-color: rgba(0,230,118,.3); }
+  #notif.err { background: rgba(255,77,109,.1);  color: var(--red);   border-color: rgba(255,77,109,.3); }
+  #notif.inf { background: rgba(123,97,255,.1);  color: var(--accent);border-color: rgba(123,97,255,.3); }
+
+  /* API key screen */
+  #key-screen {
+    position: fixed; inset: 0;
+    background: var(--bg);
+    display: flex; align-items: center; justify-content: center;
+    z-index: 500;
+  }
+  .key-box {
+    background: var(--bg2);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 48px;
+    max-width: 500px;
+    width: 90%;
+    text-align: center;
+    animation: glow 3s ease-in-out infinite;
+  }
+  .key-box h1 { font-family: var(--sans); font-size: 28px; font-weight: 800; margin-bottom: 8px; }
+  .key-box h1 span { color: var(--accent); }
+  .key-box p { font-size: 13px; color: var(--muted); margin-bottom: 28px; line-height: 1.7; }
+  .key-box p a { color: var(--accent); text-decoration: none; }
+  .key-box p a:hover { text-decoration: underline; }
+  .key-input-wrap { position: relative; margin-bottom: 14px; }
+  .key-input-wrap input {
+    width: 100%; padding: 14px 16px; font-size: 14px;
+    background: var(--bg); border: 1px solid var(--border);
+    border-radius: 6px; color: var(--text);
+    font-family: var(--mono); outline: none;
+    transition: border-color .2s;
+  }
+  .key-input-wrap input:focus { border-color: var(--accent); }
+  .key-submit {
+    width: 100%;
+    background: linear-gradient(135deg, var(--accent), #4f46e5);
+    border: none; color: #fff;
+    padding: 14px; border-radius: 6px;
+    font-family: var(--sans); font-size: 15px; font-weight: 700;
+    cursor: pointer; transition: opacity .2s;
+    letter-spacing: 0.5px;
+  }
+  .key-submit:hover { opacity: .88; }
+  .key-note { font-size: 11px; color: #2a2a3e; margin-top: 16px; }
+
+  /* Reset btn */
+  #reset-btn {
+    font-family: var(--mono); font-size: 11px;
+    background: none; border: 1px solid var(--border);
+    color: var(--muted); padding: 6px 14px;
+    border-radius: 4px; cursor: pointer;
+    transition: all .2s; margin-top: 16px;
+  }
+  #reset-btn:hover { border-color: var(--red); color: var(--red); }
+
+  /* Responsive */
+  @media (max-width: 800px) {
+    #app { grid-template-columns: 1fr; }
+    #sidebar { border-right: none; border-bottom: 1px solid var(--border); }
+    #stats-bar { grid-template-columns: repeat(2,1fr); }
+    .stat-cell:nth-child(2) { border-right: none; }
+    header { padding: 14px 16px; }
+    .sidebar-section { padding: 16px; }
+    .tab-panel { padding: 16px; }
+    #ticker-wrap { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<!-- API Key Screen -->
+<div id="key-screen">
+  <div class="key-box">
+    <div class="logo" style="justify-content:center;margin-bottom:20px;">
+      <div class="logo-dot"></div>
+      <div class="logo-text">Paper<span>Trader</span></div>
+    </div>
+    <h1>Connect <span>Live</span> Markets</h1>
+    <p>
+      Get a <strong style="color:var(--text)">free API key</strong> from
+      <a href="https://finnhub.io" target="_blank">finnhub.io</a> —
+      sign up, copy your key, and paste it below.<br/>
+      Real-time US stock prices. No credit card needed.
+    </p>
+    <div class="key-input-wrap">
+      <input type="text" id="key-input" placeholder="Paste your Finnhub API key here…" autocomplete="off"/>
+    </div>
+    <button class="key-submit" onclick="submitKey()">Connect & Start Trading →</button>
+    <div class="key-note">Free tier · Real-time data · Saved in your browser</div>
+  </div>
+</div>
+
+<!-- Ticker Tape -->
+<div id="ticker-wrap">
+  <div id="ticker"><!-- filled by JS --></div>
+</div>
+
+<!-- Header -->
+<header>
+  <div class="logo">
+    <div class="logo-dot"></div>
+    <div class="logo-text">Paper<span>Trader</span></div>
+  </div>
+  <div class="header-right">
+    <div class="live-badge">● Live</div>
+    <span id="last-update" style="display:none"></span>
+    <button id="refresh-btn" onclick="fetchPrices()">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="vertical-align:middle;margin-right:5px;">
+        <path d="M1 4v6h6M23 20v-6h-6"/><path d="M20.49 9A9 9 0 005.64 5.64L1 10M23 14l-4.64 4.36A9 9 0 013.51 15"/>
+      </svg>
+      Refresh
+    </button>
+  </div>
+</header>
+
+<!-- Stats Bar -->
+<div id="stats-bar">
+  <div class="stat-cell fade-up">
+    <div class="stat-label">Total Value</div>
+    <div class="stat-val" id="stat-total" style="color:var(--text)">$500.00</div>
+  </div>
+  <div class="stat-cell fade-up fade-up-d1">
+    <div class="stat-label">Cash</div>
+    <div class="stat-val" id="stat-cash" style="color:#60a5fa">$500.00</div>
+  </div>
+  <div class="stat-cell fade-up fade-up-d2">
+    <div class="stat-label">Invested</div>
+    <div class="stat-val" id="stat-invested" style="color:var(--accent)">$0.00</div>
+  </div>
+  <div class="stat-cell fade-up fade-up-d3">
+    <div class="stat-label">P&amp;L</div>
+    <div class="stat-val" id="stat-pnl">$0.00</div>
+  </div>
+</div>
+
+<!-- Main App -->
+<div id="app">
+  <!-- Sidebar -->
+  <div id="sidebar">
+    <!-- Order Form -->
+    <div class="sidebar-section">
+      <h3>Place Order</h3>
+      <div class="form-group">
+        <label>Stock</label>
+        <select id="sel-stock" onchange="updateOrderTotal()">
+          <option value="SPY">SPY — S&P 500 ETF</option>
+          <option value="QQQ">QQQ — Nasdaq 100 ETF</option>
+          <option value="AAPL">AAPL — Apple Inc.</option>
+          <option value="MSFT">MSFT — Microsoft</option>
+          <option value="NVDA">NVDA — NVIDIA</option>
+          <option value="TSLA">TSLA — Tesla</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label>Shares</label>
+        <input type="number" id="qty-input" value="1" min="1" oninput="updateOrderTotal()"/>
+      </div>
+      <div class="order-total" id="order-summary">
+        Order: <b id="order-total-val">—</b> · Cash: <b id="cash-display">$500.00</b>
+      </div>
+      <div class="btn-row">
+        <button class="btn-buy"  onclick="executeTrade('BUY')">▲ BUY</button>
+        <button class="btn-sell" onclick="executeTrade('SELL')">▼ SELL</button>
+      </div>
+    </div>
+
+    <!-- Holdings -->
+    <div class="sidebar-section" style="flex:1;overflow-y:auto;">
+      <h3>Holdings</h3>
+      <div id="holdings-list"><div class="empty-state">No positions yet.</div></div>
+      <button id="reset-btn" onclick="resetPortfolio()">Reset Portfolio</button>
+    </div>
+  </div>
+
+  <!-- Main -->
+  <div id="main">
+    <div id="tabs">
+      <button class="tab-btn active" onclick="switchTab('market',this)">Market</button>
+      <button class="tab-btn" onclick="switchTab('history',this)">Trade History</button>
+      <button class="tab-btn" onclick="switchTab('settings',this)">Settings</button>
+    </div>
+
+    <!-- Market Panel -->
+    <div id="tab-market" class="tab-panel active">
+      <table id="market-table">
+        <thead>
+          <tr>
+            <th>Symbol</th>
+            <th>Chart (60pt)</th>
+            <th>Risk</th>
+            <th>Price</th>
+            <th>Day Change</th>
+          </tr>
+        </thead>
+        <tbody id="market-body">
+          <!-- filled by JS -->
+        </tbody>
+      </table>
+    </div>
+
+    <!-- History Panel -->
+    <div id="tab-history" class="tab-panel">
+      <table id="history-table">
+        <thead>
+          <tr>
+            <th>Type</th>
+            <th>Symbol</th>
+            <th>Shares</th>
+            <th>Price</th>
+            <th>Total</th>
+            <th>P&amp;L</th>
+            <th>Time</th>
+          </tr>
+        </thead>
+        <tbody id="history-body">
+          <tr><td colspan="7" style="padding:40px;text-align:center;color:var(--muted);font-size:12px;">No trades yet.</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- Settings Panel -->
+    <div id="tab-settings" class="tab-panel">
+      <div style="max-width:480px;">
+        <h3 style="font-family:var(--sans);font-size:18px;font-weight:700;margin-bottom:20px;">Settings</h3>
+        <div class="form-group">
+          <label>Finnhub API Key</label>
+          <input type="text" id="settings-key" placeholder="Your current API key" style="margin-bottom:10px;"/>
+        </div>
+        <button class="key-submit" style="width:auto;padding:10px 24px;font-size:13px;" onclick="updateKey()">Update Key</button>
+        <div style="margin-top:32px;padding-top:24px;border-top:1px solid var(--border);">
+          <div style="font-size:12px;color:var(--muted);margin-bottom:12px;">Prices auto-refresh every 30 seconds during market hours.</div>
+          <div style="font-size:12px;color:var(--muted);">Starting capital: <b style="color:var(--text)">$500.00</b> (paper money)</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Notification -->
+<div id="notif"></div>
+
+<script>
+// ── State ─────────────────────────────────────────────────────────────────────
+const INITIAL_CASH = 500;
+const STOCKS = {
+  SPY:  { name: 'S&P 500 ETF',    sector: 'ETF',  risk: 'Low'    },
+  QQQ:  { name: 'Nasdaq 100 ETF', sector: 'ETF',  risk: 'Low'    },
+  AAPL: { name: 'Apple Inc.',      sector: 'Tech', risk: 'Medium' },
+  MSFT: { name: 'Microsoft Corp.', sector: 'Tech', risk: 'Medium' },
+  NVDA: { name: 'NVIDIA Corp.',    sector: 'AI',   risk: 'High'   },
+  TSLA: { name: 'Tesla Inc.',      sector: 'EV',   risk: 'High'   },
+};
+const SYMBOLS = Object.keys(STOCKS);
+
+let state = {
+  apiKey:    '',
+  cash:      INITIAL_CASH,
+  holdings:  {},
+  trades:    [],
+  prices:    {},
+  prevClose: {},
+  history:   {},
+};
+let refreshInterval = null;
+
+// ── Storage ───────────────────────────────────────────────────────────────────
+function saveState() {
+  try { localStorage.setItem('pt_state', JSON.stringify(state)); } catch {}
+}
+function loadState() {
+  try {
+    const raw = localStorage.getItem('pt_state');
+    if (raw) Object.assign(state, JSON.parse(raw));
+  } catch {}
+}
+
+// ── Init ──────────────────────────────────────────────────────────────────────
+loadState();
+if (state.apiKey) {
+  document.getElementById('key-screen').style.display = 'none';
+  document.getElementById('settings-key').value = state.apiKey;
+  startApp();
+}
+document.getElementById('key-input').addEventListener('keydown', e => { if (e.key === 'Enter') submitKey(); });
+
+function submitKey() {
+  const k = document.getElementById('key-input').value.trim();
+  if (!k) return;
+  state.apiKey = k;
+  saveState();
+  document.getElementById('key-screen').style.display = 'none';
+  document.getElementById('settings-key').value = k;
+  startApp();
+  notify('Connected! Fetching live prices…', 'inf');
+}
+
+function updateKey() {
+  const k = document.getElementById('settings-key').value.trim();
+  if (!k) return;
+  state.apiKey = k;
+  saveState();
+  clearInterval(refreshInterval);
+  startApp();
+  notify('API key updated', 'ok');
+}
+
+function startApp() {
+  fetchPrices();
+  clearInterval(refreshInterval);
+  refreshInterval = setInterval(fetchPrices, 30000);
+  renderAll();
+}
+
+// ── Fetch Prices ──────────────────────────────────────────────────────────────
+async function fetchPrices() {
+  if (!state.apiKey) return;
+  const btn = document.getElementById('refresh-btn');
+  btn.classList.add('spinning');
+
+  const results = await Promise.all(
+    SYMBOLS.map(sym =>
+      fetch(`https://finnhub.io/api/v1/quote?symbol=${sym}&token=${state.apiKey}`)
+        .then(r => r.json())
+        .then(d => ({ sym, c: d.c, pc: d.pc }))
+        .catch(() => null)
+    )
+  );
+
+  let got = false;
+  results.forEach(r => {
+    if (r && r.c > 0) {
+      state.prices[r.sym]    = r.c;
+      state.prevClose[r.sym] = r.pc;
+      state.history[r.sym]   = [...(state.history[r.sym] || []).slice(-59), r.c];
+      got = true;
+    }
+  });
+
+  btn.classList.remove('spinning');
+  if (got) {
+    saveState();
+    const now = new Date().toLocaleTimeString();
+    const el = document.getElementById('last-update');
+    el.style.display = 'inline';
+    el.textContent = 'Updated ' + now;
+    renderAll();
+  }
+}
+
+// ── Render ────────────────────────────────────────────────────────────────────
+function renderAll() {
+  renderStats();
+  renderMarket();
+  renderHoldings();
+  renderHistory();
+  updateOrderTotal();
+  renderTicker();
+}
+
+function fmt(n, d=2) { return Number(n).toFixed(d); }
+
+function renderStats() {
+  const portVal = Object.entries(state.holdings)
+    .reduce((s, [sym, h]) => s + h.shares * (state.prices[sym] || 0), 0);
+  const total = state.cash + portVal;
+  const pnl   = total - INITIAL_CASH;
+  const pnlPct = fmt(pnl / INITIAL_CASH * 100);
+
+  document.getElementById('stat-total').textContent    = '$' + fmt(total);
+  document.getElementById('stat-cash').textContent     = '$' + fmt(state.cash);
+  document.getElementById('stat-invested').textContent = '$' + fmt(portVal);
+  const pnlEl = document.getElementById('stat-pnl');
+  pnlEl.textContent = `${pnl >= 0 ? '+' : ''}$${fmt(pnl)} (${pnlPct}%)`;
+  pnlEl.style.color = pnl >= 0 ? 'var(--green)' : 'var(--red)';
+}
+
+function renderMarket() {
+  const selSym = document.getElementById('sel-stock').value;
+  const tbody  = document.getElementById('market-body');
+  tbody.innerHTML = '';
+
+  SYMBOLS.forEach(sym => {
+    const price = state.prices[sym];
+    const pc    = state.prevClose[sym];
+    const chg   = price && pc ? price - pc : null;
+    const chgP  = chg && pc ? chg / pc * 100 : null;
+    const info  = STOCKS[sym];
+    const hist  = state.history[sym] || [];
+    const isUp  = chg === null ? true : chg >= 0;
+
+    const tr = document.createElement('tr');
+    if (sym === selSym) tr.classList.add('selected');
+    tr.onclick = () => {
+      document.getElementById('sel-stock').value = sym;
+      updateOrderTotal();
+      document.querySelectorAll('#market-body tr').forEach(r => r.classList.remove('selected'));
+      tr.classList.add('selected');
+    };
+
+    tr.innerHTML = `
+      <td>
+        <div class="stock-sym">${sym}</div>
+        <div class="stock-name">${info.name}</div>
+      </td>
+      <td><canvas class="spark" id="spark-${sym}" width="120" height="36"></canvas></td>
+      <td><span class="risk-badge risk-${info.risk}">${info.risk}</span></td>
+      <td class="${isUp ? 'price-up' : 'price-dn'}">${price ? '$' + fmt(price) : '<span style="color:var(--muted)">—</span>'}</td>
+      <td class="${isUp ? 'price-up' : 'price-dn'}">
+        ${chg !== null ? `${chg >= 0 ? '▲' : '▼'} ${fmt(Math.abs(chgP))}%` : '—'}
+      </td>
+    `;
+    tbody.appendChild(tr);
+
+    // Draw sparkline
+    requestAnimationFrame(() => drawSparkline(`spark-${sym}`, hist, isUp));
+  });
+}
+
+function drawSparkline(id, data, isUp) {
+  const canvas = document.getElementById(id);
+  if (!canvas || data.length < 2) return;
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+  ctx.clearRect(0, 0, W, H);
+  const min = Math.min(...data), max = Math.max(...data), range = max - min || 1;
+  const pts = data.map((v, i) => ({
+    x: (i / (data.length - 1)) * W,
+    y: H - ((v - min) / range) * (H - 4) - 2
+  }));
+  ctx.beginPath();
+  pts.forEach((p, i) => i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y));
+  ctx.strokeStyle = isUp ? '#00e676' : '#ff4d6d';
+  ctx.lineWidth = 1.8;
+  ctx.lineJoin = 'round';
+  ctx.stroke();
+
+  // Glow
+  ctx.shadowColor = isUp ? '#00e676' : '#ff4d6d';
+  ctx.shadowBlur = 4;
+  ctx.stroke();
+}
+
+function renderHoldings() {
+  const el = document.getElementById('holdings-list');
+  const entries = Object.entries(state.holdings);
+  if (entries.length === 0) {
+    el.innerHTML = '<div class="empty-state">No positions yet.</div>';
+    return;
+  }
+  el.innerHTML = entries.map(([sym, h]) => {
+    const price = state.prices[sym] || 0;
+    const val   = h.shares * price;
+    const gain  = val - h.shares * h.avgCost;
+    const gainP = h.avgCost ? fmt(gain / (h.shares * h.avgCost) * 100) : '0.00';
+    return `
+      <div class="holding-row">
+        <div>
+          <div class="holding-sym">${sym}</div>
+          <div class="holding-shares">${h.shares} shares · avg $${fmt(h.avgCost)}</div>
+        </div>
+        <div>
+          <div class="holding-val">$${fmt(val)}</div>
+          <div class="holding-pnl" style="color:${gain >= 0 ? 'var(--green)' : 'var(--red)'}">
+            ${gain >= 0 ? '+' : ''}$${fmt(gain)} (${gainP}%)
+          </div>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+function renderHistory() {
+  const tbody = document.getElementById('history-body');
+  if (state.trades.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="7" style="padding:40px;text-align:center;color:var(--muted);font-size:12px;">No trades yet.</td></tr>';
+    return;
+  }
+  tbody.innerHTML = state.trades.map(t => `
+    <tr>
+      <td class="trade-${t.type.toLowerCase()}">${t.type}</td>
+      <td style="font-weight:700">${t.sym}</td>
+      <td>${t.n}</td>
+      <td>$${fmt(t.price)}</td>
+      <td>$${fmt(t.total)}</td>
+      <td style="color:${t.pnl !== undefined ? (t.pnl >= 0 ? 'var(--green)' : 'var(--red)') : 'var(--muted)'}">
+        ${t.pnl !== undefined ? `${t.pnl >= 0 ? '+' : ''}$${fmt(t.pnl)}` : '—'}
+      </td>
+      <td style="color:var(--muted)">${t.ts}</td>
+    </tr>`).join('');
+}
+
+function renderTicker() {
+  const el = document.getElementById('ticker');
+  const items = SYMBOLS.map(sym => {
+    const price = state.prices[sym];
+    const pc    = state.prevClose[sym];
+    const chg   = price && pc ? price - pc : 0;
+    const cls   = chg >= 0 ? 'up' : 'dn';
+    const arrow = chg >= 0 ? '▲' : '▼';
+    return `<span class="${cls}"><b>${sym}</b> $${price ? fmt(price) : '—'} <b class="chg">${arrow} ${pc ? fmt(Math.abs(chg / pc * 100)) + '%' : ''}</b></span>`;
+  }).join('');
+  // Duplicate for seamless loop
+  el.innerHTML = items + items;
+}
+
+function updateOrderTotal() {
+  const sym   = document.getElementById('sel-stock').value;
+  const qty   = parseInt(document.getElementById('qty-input').value) || 0;
+  const price = state.prices[sym];
+  const total = price ? price * qty : null;
+  document.getElementById('order-total-val').textContent = total ? '$' + fmt(total) : '—';
+  document.getElementById('cash-display').textContent = '$' + fmt(state.cash);
+}
+
+// ── Trading ───────────────────────────────────────────────────────────────────
+function executeTrade(type) {
+  const sym   = document.getElementById('sel-stock').value;
+  const qty   = parseInt(document.getElementById('qty-input').value) || 0;
+  const price = state.prices[sym];
+
+  if (!price) { notify('No price data. Refresh first.', 'err'); return; }
+  if (qty <= 0) { notify('Enter a valid quantity.', 'err'); return; }
+
+  if (type === 'BUY') {
+    const total = parseFloat((price * qty).toFixed(2));
+    if (total > state.cash) { notify('Not enough cash!', 'err'); return; }
+    state.cash = parseFloat((state.cash - total).toFixed(2));
+    const prev = state.holdings[sym] || { shares: 0, avgCost: 0 };
+    const newShares = prev.shares + qty;
+    const newAvg = parseFloat(((prev.shares * prev.avgCost + total) / newShares).toFixed(4));
+    state.holdings[sym] = { shares: newShares, avgCost: newAvg };
+    state.trades.unshift({ id: Date.now(), type: 'BUY', sym, n: qty, price, total, ts: new Date().toLocaleTimeString() });
+    notify(`✓ Bought ${qty} ${sym} @ $${fmt(price)}`, 'ok');
+  } else {
+    const held = state.holdings[sym]?.shares || 0;
+    if (qty > held) { notify('Not enough shares!', 'err'); return; }
+    const total = parseFloat((price * qty).toFixed(2));
+    const pnl   = parseFloat(((price - (state.holdings[sym]?.avgCost || price)) * qty).toFixed(2));
+    state.cash  = parseFloat((state.cash + total).toFixed(2));
+    const rem   = held - qty;
+    if (rem === 0) delete state.holdings[sym];
+    else state.holdings[sym] = { ...state.holdings[sym], shares: rem };
+    state.trades.unshift({ id: Date.now(), type: 'SELL', sym, n: qty, price, total, pnl, ts: new Date().toLocaleTimeString() });
+    notify(`✓ Sold ${qty} ${sym} | P&L: ${pnl >= 0 ? '+' : ''}$${fmt(pnl)}`, pnl >= 0 ? 'ok' : 'err');
+  }
+
+  saveState();
+  renderAll();
+}
+
+function resetPortfolio() {
+  if (!confirm('Reset your portfolio? Holdings and trades will be cleared. API key kept.')) return;
+  state.cash     = INITIAL_CASH;
+  state.holdings = {};
+  state.trades   = [];
+  saveState();
+  renderAll();
+  notify('Portfolio reset — $500 restored', 'inf');
+}
+
+// ── UI Helpers ────────────────────────────────────────────────────────────────
+function switchTab(name, btn) {
+  document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById('tab-' + name).classList.add('active');
+  btn.classList.add('active');
+}
+
+let notifTimer;
+function notify(msg, type='ok') {
+  const el = document.getElementById('notif');
+  el.textContent = msg;
+  el.className   = type;
+  el.style.display = 'block';
+  clearTimeout(notifTimer);
+  notifTimer = setTimeout(() => { el.style.display = 'none'; }, 3500);
+}
+
+// Initial render if returning user
+if (state.apiKey) renderAll();
+</script>
+</body>
+</html>
